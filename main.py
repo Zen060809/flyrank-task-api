@@ -1,8 +1,10 @@
-from fastapi import FastAPI
+
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 app = FastAPI()
 
+# In-memory task storage
 tasks = [
     {"id": 1, "title": "Learn Python", "done": False},
     {"id": 2, "title": "Build a FastAPI server", "done": False},
@@ -10,6 +12,7 @@ tasks = [
 ]
 
 
+# Stage 1: Root endpoint
 @app.get("/")
 def home():
     return {
@@ -19,16 +22,19 @@ def home():
     }
 
 
+# Stage 1: Health endpoint
 @app.get("/health")
 def health():
     return {"status": "ok"}
 
 
+# Stage 2: Get all tasks
 @app.get("/tasks")
 def get_tasks():
     return tasks
 
 
+# Stage 2: Get one task
 @app.get("/tasks/{task_id}")
 def get_task(task_id: int):
     for task in tasks:
@@ -38,4 +44,45 @@ def get_task(task_id: int):
     return JSONResponse(
         status_code=404,
         content={"error": f"Task {task_id} not found"}
+    )
+
+
+# Stage 3: Create a new task
+@app.post("/tasks")
+async def create_task(request: Request):
+    try:
+        data = await request.json()
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid JSON"}
+        )
+
+    if not isinstance(data, dict):
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Invalid request body"}
+        )
+
+    title = data.get("title")
+
+    if not isinstance(title, str) or not title.strip():
+        return JSONResponse(
+            status_code=400,
+            content={"error": "Title is required"}
+        )
+
+    new_id = max(task["id"] for task in tasks) + 1
+
+    new_task = {
+        "id": new_id,
+        "title": title.strip(),
+        "done": False
+    }
+
+    tasks.append(new_task)
+
+    return JSONResponse(
+        status_code=201,
+        content=new_task
     )
