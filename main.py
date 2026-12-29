@@ -1,8 +1,46 @@
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from typing import Optional
 
-app = FastAPI()
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, StrictBool, StrictStr
+
+
+app = FastAPI(
+    title="Task API",
+    description="A simple CRUD API built with FastAPI.",
+    version="1.0"
+)
+
+
+# Request models
+class CreateTaskRequest(BaseModel):
+    title: Optional[StrictStr] = None
+
+    class Config:
+        extra = "forbid"
+
+
+class UpdateTaskRequest(BaseModel):
+    title: Optional[StrictStr] = None
+    done: Optional[StrictBool] = None
+
+    class Config:
+        extra = "forbid"
+
+
+# Convert FastAPI validation errors into HTTP 400
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+    return JSONResponse(
+        status_code=400,
+        content={"error": "Invalid request body"}
+    )
+
 
 # In-memory task storage
 tasks = [
@@ -48,25 +86,10 @@ def get_task(task_id: int):
 
 
 # Stage 3: Create a new task
-@app.post("/tasks")
-async def create_task(request: Request):
-    try:
-        data = await request.json()
-    except Exception:
-        return JSONResponse(
-            status_code=400,
-            content={"error": "Invalid JSON"}
-        )
+@app.post("/tasks", status_code=201)
+def create_task(data: CreateTaskRequest):
 
-    if not isinstance(data, dict):
-        return JSONResponse(
-            status_code=400,
-            content={"error": "Invalid request body"}
-        )
-
-    title = data.get("title")
-
-    if not isinstance(title, str) or not title.strip():
+    if not isinstance(data.title, str) or not data.title.strip():
         return JSONResponse(
             status_code=400,
             content={"error": "Title is required"}
@@ -76,7 +99,7 @@ async def create_task(request: Request):
 
     new_task = {
         "id": new_id,
-        "title": title.strip(),
+        "title": data.title.strip(),
         "done": False
     }
 
@@ -90,7 +113,8 @@ async def create_task(request: Request):
 
 # Stage 4: Update an existing task
 @app.put("/tasks/{task_id}")
-async def update_task(task_id: int, request: Request):
+def update_task(task_id: int, data: UpdateTaskRequest):
+
     task = None
 
     for item in tasks:
@@ -104,46 +128,39 @@ async def update_task(task_id: int, request: Request):
             content={"error": f"Task {task_id} not found"}
         )
 
-    try:
-        data = await request.json()
-    except Exception:
-        return JSONResponse(
-            status_code=400,
-            content={"error": "Invalid JSON"}
-        )
-
-    if not isinstance(data, dict) or not data:
+    if not data.model_fields_set:
         return JSONResponse(
             status_code=400,
             content={"error": "Invalid request body"}
         )
 
-    if "title" in data:
-        if not isinstance(data["title"], str) or not data["title"].strip():
+    if "title" in data.model_fields_set:
+        if not isinstance(data.title, str) or not data.title.strip():
             return JSONResponse(
                 status_code=400,
                 content={"error": "Title cannot be empty"}
             )
 
-    if "done" in data:
-        if not isinstance(data["done"], bool):
+    if "done" in data.model_fields_set:
+        if not isinstance(data.done, bool):
             return JSONResponse(
                 status_code=400,
                 content={"error": "Done must be true or false"}
             )
 
-    if "title" in data:
-        task["title"] = data["title"].strip()
+    if "title" in data.model_fields_set:
+        task["title"] = data.title.strip()
 
-    if "done" in data:
-        task["done"] = data["done"]
+    if "done" in data.model_fields_set:
+        task["done"] = data.done
 
     return task
 
 
 # Stage 4: Delete an existing task
-@app.delete("/tasks/{task_id}")
+@app.delete("/tasks/{task_id}", status_code=204)
 def delete_task(task_id: int):
+
     for task in tasks:
         if task["id"] == task_id:
             tasks.remove(task)
